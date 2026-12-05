@@ -14,10 +14,15 @@ const port = process.env.PORT || 3000;
 //   password: "amirajba",
 //   port: 5432
 // });
+// db.connect();
+
 const db = new pg.Client({
   connectionString: process.env.DATABASE_URL
 });
-db.connect();
+
+db.connect()
+  .then(() => console.log("Connected to Neon database"))
+  .catch((err) => console.error("Database connection error:", err));
 
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static("public"));
