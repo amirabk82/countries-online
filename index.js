@@ -29,6 +29,11 @@ app.use(express.static("public"));
 
 let currentUserId = 1;
 
+let users = [
+  { id: 1, name: "amir", color: "violet" },
+  { id: 2, name: "Jack", color: "powderblue" },
+];
+
 async function checkVisisted() {
   const result = await db.query(
     "SELECT country_code FROM visited_countries JOIN users ON users.id = user_id WHERE user_id = $1; ",
@@ -42,9 +47,12 @@ async function checkVisisted() {
 }
 
 async function getCurrentUser() {
-  const result = await db.query("SELECT * FROM users");
-  users = result.rows;
-  return users.find((user) => user.id == currentUserId);
+  const result = await db.query(
+    "SELECT * FROM users WHERE id = $1",
+    [currentUserId]
+  );
+
+  return result.rows[0];
 }
 
 app.get("/", async (req, res) => {
