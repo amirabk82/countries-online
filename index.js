@@ -1,88 +1,123 @@
-import "dotenv/config";
 import express from "express";
 import bodyParser from "body-parser";
 import pg from "pg";
 
 const app = express();
-// const port = 3000;
-const port = process.env.PORT || 3000;
-
-// const db = new pg.Client({
-//   user: "postgres",
-//   host: "localhost",
-//   database: "world",
-//   password: "amirajba",
-//   port: 5432
-// });
-// db.connect();
+const port = 3000;
 
 const db = new pg.Client({
-  connectionString: process.env.DATABASE_URL
+  user: "postgres",
+  host: "localhost",
+  database: "world",
+  password: "amirajba",
+  port: 5432,
 });
-
-db.connect()
-  .then(() => console.log("Connected to Neon database"))
-  .catch((err) => console.error("Database connection error:", err));
+db.connect();
 
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static("public"));
 
-async function checkVisited(){
-  const result = await db.query("SELECT country_code FROM visited_countries");
+let currentUserId = 1;
+
+let users = [
+  { id: 1, name: "Angela", color: "teal" },
+  { id: 2, name: "Jack", color: "powderblue" },
+];
+
+async function checkVisisted() {
+  const result = await db.query(
+    "SELECT country_code FROM visited_countries JOIN users ON users.id = user_id WHERE user_id = $1; ",
+    [currentUserId]
+  );
   let countries = [];
   result.rows.forEach((country) => {
     countries.push(country.country_code);
   });
   return countries;
 }
-// GET home page
+
+async function getCurrentUser() {
+  const result = await db.query("SELECT * FROM users");
+  users = result.rows;
+  return users.find((user) => user.id == currentUserId);
+}
+
 app.get("/", async (req, res) => {
-  const countries = await checkVisited();
-  res.render("index.ejs", { countries : countries, total : countries.length });
+  const countries = await checkVisisted();
+  const currentUser = await getCurrentUser();
+  res.render("index.ejs", {
+    countries: countries,
+    total: countries.length,
+    users: users,
+    color: currentUser.color,
+  });
 });
-
-//INSERT new country
 app.post("/add", async (req, res) => {
-  const input = req.body["country"];
+  const input = req.body["country"].trim();
+  const currentUser = await getCurrentUser();
 
-  try{
+  // check if input is empty?
+  if(!input) return res.redirect("/");
+
+  try {
     const result = await db.query(
-      "SELECT country_code FROM countries WHERE LOWER (country_name) LIKE '%' || $1 || '%';",
+      "SELECT country_code FROM countries WHERE LOWER(country_name) LIKE '%' || $1 || '%';",
       [input.toLowerCase()]
     );
+
     const data = result.rows[0];
     const countryCode = data.country_code;
-    try{
+
+    // check if this country in visited_country List for user is exist?. if not:add this country. if exist: refresh page and stop this route
+    const existingCountry = await db.query(
+      "SELECT * FROM visited_countries WHERE country_code = $1 AND user_id = $2",
+      [countryCode, currentUserId]
+    );
+    if (existingCountry.rows.length > 0) {
+      return res.redirect("/");
+    }
+
+    try {
       await db.query(
-        "INSERT INTO visited_countries(country_code) VALUES($1)",
-        [countryCode]
+        "INSERT INTO visited_countries (country_code, user_id) VALUES ($1, $2)",
+        [countryCode, currentUserId]
       );
       res.redirect("/");
-    } catch(err){
+    } catch (err) {
       console.log(err);
-      const countries = await checkVisited();
-      res.render("index.ejs", {
-        countries: countries,
-        total: countries.length,
-        error: "Country has already been added, try again."
-      })
     }
-  }catch(err){
+  } catch (err) {
     console.log(err);
-    const countries = await checkVisited();
-    res.render("index.ejs", {
-      countries: countries,
-      total: countries.length,
-      error: "Country name does not exist, try again." 
-    });
   }
-
 });
 
-// app.listen(port, () => {
-//   console.log(`Server running on http://localhost:${port}`);
-// });
+app.post("/user", async (req, res) => {
+  if (req.body.add === "new") {
+    res.render("new.ejs");
+  } else {
+    currentUserId = req.body.user;
+    res.redirect("/");
+  }
+});
 
-app.listen(port, "0.0.0.0", () => {
-  console.log(`Server running on port ${port}`);
+app.post("/new", async (req, res) => {
+  const name = req.body.name;
+  const color = req.body.color;
+
+  const result = await db.query(
+    "INSERT INTO users (name, color) VALUES($1, $2) RETURNING *;",
+    [name, color]
+  );
+
+  const id = result.rows[0].id;
+  currentUserId = id;
+
+  res.redirect("/");
+
+  //Hint: The RETURNING keyword can return the data that was inserted.
+  //https://www.postgresql.org/docs/current/dml-returning.html
+});
+
+app.listen(port, () => {
+  console.log(`Server running on http://localhost:${port}`);
 });
